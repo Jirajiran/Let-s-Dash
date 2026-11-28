@@ -19,6 +19,7 @@ namespace LetsDash.UI
         [SerializeField] private TMP_Text textCountdown;
         [SerializeField] private TMP_Text textSurvivalTimer;
         [SerializeField] private TMP_Text textEndGameTitle;
+        [SerializeField] private TextMeshProUGUI endGameStatsText;
 
         [Header("Buttons (Auto-Wired in Awake)")]
         [SerializeField] private Button startButton;
@@ -88,7 +89,6 @@ namespace LetsDash.UI
             }
             SetActiveSafe(hudGameplay, state == GameState.Countdown || state == GameState.Playing || state == GameState.Paused);
             SetActiveSafe(panelPause, state == GameState.Paused);
-            SetActiveSafe(panelEndGame, state == GameState.GameOver || state == GameState.Victory);
 
             if (pauseButton != null)
             {
@@ -96,16 +96,36 @@ namespace LetsDash.UI
                 pauseButton.interactable = (state == GameState.Playing || state == GameState.Paused);
             }
 
+            if (state == GameState.Victory || state == GameState.GameOver)
+            {
+                ShowEndGamePanel(state == GameState.Victory);
+            }
+            else
+            {
+                SetActiveSafe(panelEndGame, false);
+            }
+        }
+
+        public void ShowEndGamePanel(bool isVictory)
+        {
+            SetActiveSafe(panelEndGame, true);
+
             if (textEndGameTitle != null)
             {
-                if (state == GameState.Victory)
-                {
-                    textEndGameTitle.text = "VICTORY! PARALLEL SURVIVAL COMPLETE";
-                }
-                else if (state == GameState.GameOver)
-                {
-                    textEndGameTitle.text = "GAME OVER — PARALLEL LINK BROKEN";
-                }
+                textEndGameTitle.text = isVictory
+                    ? "VICTORY! PARALLEL SURVIVAL COMPLETE"
+                    : "GAME OVER — PARALLEL LINK BROKEN";
+            }
+
+            if (endGameStatsText != null && GameManager.Instance != null)
+            {
+                MatchScoreSummary summary = GameManager.Instance.CalculateFinalScoreSummary(isVictory);
+                endGameStatsText.text =
+                    $"<b>Bullet Intercepts:</b> P1: {summary.player0Intercepts} | P2: {summary.player1Intercepts} | Total: {summary.totalIntercepts} (+{summary.interceptScore:N0} pts)\n" +
+                    $"<b>Extra Lives & HP Bonus:</b> +{summary.survivalBonus:N0} pts\n" +
+                    $"<b>Teamwork (Buffs Shared) Bonus:</b> +{summary.teamworkBonus:N0} pts\n" +
+                    $"<b>Time Bonus:</b> +{summary.timeBonus:N0} pts\n\n" +
+                    $"<b><size=125%>TOTAL SCORE: {summary.grandTotal:N0}</size></b>";
             }
         }
 

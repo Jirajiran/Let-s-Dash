@@ -45,7 +45,7 @@ namespace LetsDash.UI
 
             if (livesText != null)
             {
-                livesText.text = $"{remainingLives}";
+                livesText.text = $"Lives: {remainingLives}";
             }
         }
     }

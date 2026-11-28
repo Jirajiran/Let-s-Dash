@@ -40,9 +40,9 @@ namespace LetsDash.Core
 
     public enum BulletVisualType
     {
-        Bullet_1 = 0, // Small fast pellet
-        Bullet_2 = 1, // Medium orb
-        Bullet_3 = 2  // Large heavy orb
+        Bullet_1 = 0, // Boss Visual 1 (Small fast pellet)
+        Bullet_2 = 1, // Boss Visual 2 (Medium orb)
+        Bullet_3 = 2  // Boss Visual 3 (Large heavy orb)
     }
 
     [Flags]

@@ -32,6 +32,7 @@ namespace LetsDash.Entities
         [SerializeField] private LayerMask bossLayerMask;
         [SerializeField] private WeaponUpgradeFlags activeUpgrades = WeaponUpgradeFlags.None;
 
+
         [Header("Damage Flash")]
         [SerializeField] private Color damageFlashColor = new Color(1f, 0.25f, 0.25f, 1f);
         [SerializeField] private float damageFlashDuration = 0.1f;
@@ -52,6 +53,7 @@ namespace LetsDash.Entities
         public int ExtraLives => extraLives;
         public WeaponUpgradeFlags ActiveUpgrades => activeUpgrades;
         public bool IsInvulnerable => isInvulnerable;
+        public PlayerController PartnerPlayer => partnerPlayer;
 
         public static event Action<int, int> OnExtraLivesChanged;
         public static event Action<int, WeaponUpgradeFlags, int> OnUpgradeStacked;
@@ -78,6 +80,11 @@ namespace LetsDash.Entities
             if (firePivot == null)
             {
                 firePivot = transform;
+            }
+
+            if (bossLayerMask.value == 0)
+            {
+                bossLayerMask = ~LayerMask.GetMask("BodyPlayer", "Ignore Raycast", "UI");
             }
 
             cachedSpriteRenderers = GetComponentsInChildren<SpriteRenderer>(true);
@@ -173,7 +180,9 @@ namespace LetsDash.Entities
 
         private void AutoFireRoutine()
         {
-            if (BulletPoolManager.Instance == null || firePivot == null) return;
+            if (firePivot == null) return;
+            PlayerBulletPoolManager playerPool = PlayerBulletPoolManager.GetOrCreateInstance();
+            if (playerPool == null) return;
 
             int rapidStacks = GetUpgradeStack(WeaponUpgradeFlags.RapidFire);
             int damageStacks = GetUpgradeStack(WeaponUpgradeFlags.DamageUp);
@@ -198,6 +207,9 @@ namespace LetsDash.Entities
             // SpreadPlusOne stacks add +1 spread direction per stack centered on 90 deg upward
             float[] spreadAngles = BuildSpreadAngles();
             float finalDamage = damageModifier(baseDamage);
+            float bulletScaleMultiplier = damageStacks > 0
+                ? Mathf.Min(2.25f, 1f + 0.12f * damageStacks)
+                : 1f;
 
             for (int p = 0; p < parallelCount; p++)
             {
@@ -206,17 +218,16 @@ namespace LetsDash.Entities
 
                 for (int s = 0; s < spreadAngles.Length; s++)
                 {
-                    BulletPoolManager.Instance.SpawnBullet(
-                        BulletVisualType.Bullet_1,
-                        PathPatternType.LinearRay,
-                        spawnPos,
-                        spreadAngles[s],
-                        bulletSpeed,
-                        2.2f,
-                        finalDamage,
-                        bossLayerMask,
-                        playerID
-                    );
+                    playerPool.SpawnPlayerBullet(
+                      playerID,
+                      spawnPos,
+                      spreadAngles[s],
+                      bulletSpeed,
+                      2.2f,
+                      finalDamage,
+                      bossLayerMask,
+                      bulletScaleMultiplier
+                  );
                 }
             }
 
@@ -245,6 +256,20 @@ namespace LetsDash.Entities
 
         public void CollectCrateAndUpgradePartner(WeaponUpgradeFlags flag)
         {
+            if (partnerPlayer == null)
+            {
+                PlayerController[] players = FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
+                for (int i = 0; i < players.Length; i++)
+                {
+                    PlayerController candidate = players[i];
+                    if (candidate != null && candidate != this && candidate.EntityID != playerID)
+                    {
+                        partnerPlayer = candidate;
+                        break;
+                    }
+                }
+            }
+
             if (partnerPlayer != null)
             {
                 partnerPlayer.ReceivePartnerUpgrade(flag);
@@ -261,7 +286,6 @@ namespace LetsDash.Entities
             int nextLevel = GetUpgradeStack(flag) + 1;
             upgradeStacks[flag] = nextLevel;
             OnUpgradeStacked?.Invoke(playerID, flag, nextLevel);
-            AudioAndVFXManager.Instance?.SpawnPickupVFX(transform.position);
             AudioAndVFXManager.Instance?.PlayPickupSFX();
         }
 

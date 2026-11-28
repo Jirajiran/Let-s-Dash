@@ -21,8 +21,7 @@ namespace LetsDash.Editor
         private static readonly string[] RequiredLayers =
         {
             "Walls",
-            "LeftPlayer",
-            "RightPlayer",
+            "BodyPlayer",
             "Boss"
         };
 
@@ -39,11 +38,13 @@ namespace LetsDash.Editor
             GameObject bullet1 = EnsureBulletPrefab("Assets/Prefab/Generated/Bullet_1.prefab", circleSprite, 0.22f, new Color(1f, 0.72f, 0.72f));
             GameObject bullet2 = EnsureBulletPrefab("Assets/Prefab/Generated/Bullet_2.prefab", circleSprite, 0.36f, new Color(0.95f, 0.32f, 0.32f));
             GameObject bullet3 = EnsureBulletPrefab("Assets/Prefab/Generated/Bullet_3.prefab", circleSprite, 0.54f, new Color(0.98f, 0.52f, 0.15f));
+            GameObject player0Bullet = EnsureBulletPrefab("Assets/Prefab/Generated/Bullet_PlayerLeft.prefab", circleSprite, 0.24f, new Color(0.38f, 0.72f, 1.0f));
+            GameObject player1Bullet = EnsureBulletPrefab("Assets/Prefab/Generated/Bullet_PlayerRight.prefab", circleSprite, 0.24f, new Color(1.0f, 0.48f, 0.78f));
             GameObject cratePrefab = EnsureCratePrefab("Assets/Prefab/Generated/PowerUpCrate.prefab", squareSprite);
 
             SetupWallBoundaries();
-            SetupEntities(out PlayerController leftPlayer, out PlayerController rightPlayer, out BossController boss);
-            SetupManagers(bullet1, bullet2, bullet3, cratePrefab);
+            SetupEntities(player0Bullet, player1Bullet, out PlayerController leftPlayer, out PlayerController rightPlayer, out BossController boss);
+            SetupManagers(bullet1, bullet2, bullet3, player0Bullet, player1Bullet, cratePrefab);
             SetupCanvasUI(squareSprite, soundOnSprite, soundOffSprite);
 
             if (leftPlayer != null && rightPlayer != null)
@@ -80,28 +81,24 @@ namespace LetsDash.Editor
             tagManager.ApplyModifiedProperties();
 
             int walls = LayerMask.NameToLayer("Walls");
-            int leftPlayer = LayerMask.NameToLayer("LeftPlayer");
-            int rightPlayer = LayerMask.NameToLayer("RightPlayer");
+            int bodyPlayer = LayerMask.NameToLayer("BodyPlayer");
             int boss = LayerMask.NameToLayer("Boss");
 
-            if (leftPlayer >= 0 && rightPlayer >= 0)
+            if (bodyPlayer >= 0)
             {
-                Physics2D.IgnoreLayerCollision(leftPlayer, rightPlayer, true);
+                // Allow players on BodyPlayer to pass freely through each other
+                Physics2D.IgnoreLayerCollision(bodyPlayer, bodyPlayer, true);
+
+                // Ensure BodyPlayer collides with Walls and PowerUpCrate (Default layer 0)
+                if (walls >= 0) Physics2D.IgnoreLayerCollision(bodyPlayer, walls, false);
+                if (boss >= 0) Physics2D.IgnoreLayerCollision(bodyPlayer, boss, true);
+                Physics2D.IgnoreLayerCollision(bodyPlayer, 0, false);
             }
-            if (walls >= 0)
+
+            if (boss >= 0 && walls >= 0)
             {
-                if (leftPlayer >= 0) Physics2D.IgnoreLayerCollision(leftPlayer, walls, false);
-                if (rightPlayer >= 0) Physics2D.IgnoreLayerCollision(rightPlayer, walls, false);
-                if (boss >= 0) Physics2D.IgnoreLayerCollision(boss, walls, true);
+                Physics2D.IgnoreLayerCollision(boss, walls, true);
             }
-            if (boss >= 0)
-            {
-                if (leftPlayer >= 0) Physics2D.IgnoreLayerCollision(leftPlayer, boss, true);
-                if (rightPlayer >= 0) Physics2D.IgnoreLayerCollision(rightPlayer, boss, true);
-            }
-            // Allow PowerUpCrate (Default layer 0, isTrigger=true) to trigger OnTriggerEnter2D with players
-            if (leftPlayer >= 0) Physics2D.IgnoreLayerCollision(leftPlayer, 0, false);
-            if (rightPlayer >= 0) Physics2D.IgnoreLayerCollision(rightPlayer, 0, false);
         }
 
         private static Sprite EnsureSolidSpriteAsset(string assetPath, bool circle)
@@ -252,7 +249,50 @@ namespace LetsDash.Editor
             }
 
             GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (existing != null) return existing;
+            if (existing != null)
+            {
+                bool needsSave = false;
+                Collider2D existingCol = existing.GetComponent<Collider2D>();
+                if (existingCol == null)
+                {
+                    BoxCollider2D addedCol = existing.AddComponent<BoxCollider2D>();
+                    addedCol.isTrigger = true;
+                    needsSave = true;
+                }
+                else if (!existingCol.isTrigger)
+                {
+                    existingCol.isTrigger = true;
+                    needsSave = true;
+                }
+
+                Rigidbody2D existingRb = existing.GetComponent<Rigidbody2D>();
+                if (existingRb == null)
+                {
+                    existingRb = existing.AddComponent<Rigidbody2D>();
+                    needsSave = true;
+                }
+                if (existingRb.bodyType != RigidbodyType2D.Kinematic || existingRb.gravityScale != 0f)
+                {
+                    existingRb.bodyType = RigidbodyType2D.Kinematic;
+                    existingRb.gravityScale = 0f;
+                    existingRb.constraints = RigidbodyConstraints2D.FreezeRotation;
+                    needsSave = true;
+                }
+
+                if (existing.GetComponent<PowerUpCrate>() == null)
+                {
+                    existing.AddComponent<PowerUpCrate>();
+                    needsSave = true;
+                }
+
+                if (needsSave)
+                {
+                    EditorUtility.SetDirty(existing);
+                    PrefabUtility.SavePrefabAsset(existing);
+                }
+
+                return existing;
+            }
 
             GameObject go = new GameObject("PowerUpCrate");
             SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
@@ -262,6 +302,11 @@ namespace LetsDash.Editor
 
             BoxCollider2D col = go.AddComponent<BoxCollider2D>();
             col.isTrigger = true;
+
+            Rigidbody2D rb = go.AddComponent<Rigidbody2D>();
+            rb.bodyType = RigidbodyType2D.Kinematic;
+            rb.gravityScale = 0f;
+            rb.constraints = RigidbodyConstraints2D.FreezeRotation;
 
             go.AddComponent<PowerUpCrate>();
 
@@ -302,14 +347,13 @@ namespace LetsDash.Editor
             }
         }
 
-        private static void SetupEntities(out PlayerController leftPlayer, out PlayerController rightPlayer, out BossController boss)
+        private static void SetupEntities(GameObject player0Bullet, GameObject player1Bullet, out PlayerController leftPlayer, out PlayerController rightPlayer, out BossController boss)
         {
-            int leftLayer = LayerMask.NameToLayer("LeftPlayer");
-            int rightLayer = LayerMask.NameToLayer("RightPlayer");
+            int bodyPlayerLayer = LayerMask.NameToLayer("BodyPlayer");
             int bossLayer = LayerMask.NameToLayer("Boss");
 
-            leftPlayer = FindOrAssignPlayer(new[] { "PlayerLeft", "Player_Left" }, 0, leftLayer, bossLayer);
-            rightPlayer = FindOrAssignPlayer(new[] { "PlayerRight", "Player_Right" }, 1, rightLayer, bossLayer);
+            leftPlayer = FindOrAssignPlayer(new[] { "Player_Left", "PlayerLeft" }, 0, bodyPlayerLayer, bossLayer, player0Bullet);
+            rightPlayer = FindOrAssignPlayer(new[] { "Player_Right", "PlayerRight" }, 1, bodyPlayerLayer, bossLayer, player1Bullet);
 
             boss = Object.FindFirstObjectByType<BossController>();
             if (boss != null)
@@ -377,17 +421,15 @@ namespace LetsDash.Editor
                     }
                 }
 
-                int combinedPlayerMask = (leftLayer >= 0 ? (1 << leftLayer) : 0)
-                                       | (rightLayer >= 0 ? (1 << rightLayer) : 0);
-                if (combinedPlayerMask != 0)
+                if (bodyPlayerLayer >= 0)
                 {
-                    bossSo.FindProperty("playerTargetMask").intValue = combinedPlayerMask;
+                    bossSo.FindProperty("playerTargetMask").intValue = 1 << bodyPlayerLayer;
                 }
                 bossSo.ApplyModifiedProperties();
             }
         }
 
-        private static PlayerController FindOrAssignPlayer(string[] candidateNames, int playerID, int playerLayer, int bossLayer)
+        private static PlayerController FindOrAssignPlayer(string[] candidateNames, int playerID, int playerLayer, int bossLayer, GameObject defaultBulletPrefab)
         {
             GameObject playerObj = null;
             foreach (string name in candidateNames)
@@ -397,7 +439,7 @@ namespace LetsDash.Editor
             }
             if (playerObj == null) return null;
 
-            // Assign LeftPlayer / RightPlayer directly to parent GameObject
+            // Assign unified BodyPlayer layer directly to parent GameObject
             if (playerLayer >= 0) playerObj.layer = playerLayer;
 
             // Remove legacy child ColliderArea / HitBox objects (single collider now lives on parent)
@@ -438,6 +480,10 @@ namespace LetsDash.Editor
 
             SerializedObject so = new SerializedObject(pc);
             so.FindProperty("playerID").intValue = playerID;
+            if (defaultBulletPrefab != null && so.FindProperty("playerBulletPrefab").objectReferenceValue == null)
+            {
+                so.FindProperty("playerBulletPrefab").objectReferenceValue = defaultBulletPrefab;
+            }
             so.FindProperty("maxHP").floatValue = 250f;
             so.FindProperty("extraLives").intValue = 3;
             so.FindProperty("reviveInvulnerabilityDuration").floatValue = 3f;
@@ -503,33 +549,73 @@ namespace LetsDash.Editor
             linkEffect.SetEndpoints(playerLeft, playerRight);
         }
 
-        private static void SetupManagers(GameObject bullet1, GameObject bullet2, GameObject bullet3, GameObject cratePrefab)
+        private static void SetupManagers(GameObject bullet1, GameObject bullet2, GameObject bullet3, GameObject player0Bullet, GameObject player1Bullet, GameObject cratePrefab)
         {
             GameObject managers = GameObject.Find("Managers") ?? GameObject.Find("@GameManager") ?? new GameObject("Managers");
 
             if (managers.GetComponent<GameManager>() == null) managers.AddComponent<GameManager>();
             if (managers.GetComponent<PathFormulaLibrary>() == null) managers.AddComponent<PathFormulaLibrary>();
 
-            BulletPoolManager poolMgr = managers.GetComponent<BulletPoolManager>() ?? managers.AddComponent<BulletPoolManager>();
+            int wallsLayer = LayerMask.NameToLayer("Walls");
+            int bodyPlayerLayer = LayerMask.NameToLayer("BodyPlayer");
+            int strictWallMask = wallsLayer >= 0 ? (1 << wallsLayer) : 0;
+            if (bodyPlayerLayer >= 0)
+            {
+                strictWallMask &= ~(1 << bodyPlayerLayer);
+            }
+
+            // 1. Boss-only BulletPoolManager (@BulletPoolManager) strictly with 3 boss configs
+            BulletPoolManager poolMgr = Object.FindFirstObjectByType<BulletPoolManager>();
+            if (poolMgr == null)
+            {
+                GameObject bossPoolObj = GameObject.Find("@BulletPoolManager") ?? new GameObject("@BulletPoolManager");
+                poolMgr = bossPoolObj.GetComponent<BulletPoolManager>() ?? bossPoolObj.AddComponent<BulletPoolManager>();
+            }
+
             SerializedObject poolSo = new SerializedObject(poolMgr);
+            poolSo.FindProperty("poolSize").intValue = 1500;
             SerializedProperty configsProp = poolSo.FindProperty("bulletConfigs");
             configsProp.arraySize = 3;
 
-            SetBulletConfig(configsProp.GetArrayElementAtIndex(0), BulletVisualType.Bullet_1, bullet1, 1200, 0.12f, 1f);
-            SetBulletConfig(configsProp.GetArrayElementAtIndex(1), BulletVisualType.Bullet_2, bullet2, 900, 0.22f, 1f);
-            SetBulletConfig(configsProp.GetArrayElementAtIndex(2), BulletVisualType.Bullet_3, bullet3, 600, 0.35f, 1f);
-
-            int wallsLayer = LayerMask.NameToLayer("Walls");
-            if (wallsLayer >= 0) poolSo.FindProperty("wallBlockingMask").intValue = 1 << wallsLayer;
+            SetBulletConfig(configsProp.GetArrayElementAtIndex(0), BulletVisualType.Bullet_1, bullet1, 600, 0.12f, 1f);
+            SetBulletConfig(configsProp.GetArrayElementAtIndex(1), BulletVisualType.Bullet_2, bullet2, 500, 0.22f, 1f);
+            SetBulletConfig(configsProp.GetArrayElementAtIndex(2), BulletVisualType.Bullet_3, bullet3, 400, 0.35f, 1f);
+            poolSo.FindProperty("wallBlockingMask").intValue = strictWallMask;
             poolSo.ApplyModifiedProperties();
 
-            ParallelItemSpawner spawner = managers.GetComponent<ParallelItemSpawner>() ?? managers.AddComponent<ParallelItemSpawner>();
-            Transform areaLeft = managers.transform.Find("SpawnArea_Left") ?? CreateSpawnArea(managers.transform, "SpawnArea_Left", new Vector3(-4.2f, -1.5f, 0f), new Vector2(6.5f, 4.5f));
-            Transform areaRight = managers.transform.Find("SpawnArea_Right") ?? CreateSpawnArea(managers.transform, "SpawnArea_Right", new Vector3(4.2f, -1.5f, 0f), new Vector2(6.5f, 4.5f));
+            // 2. Standalone PlayerBulletPoolManager (@PlayerBulletPoolManager)
+            PlayerBulletPoolManager playerPoolMgr = Object.FindFirstObjectByType<PlayerBulletPoolManager>();
+            if (playerPoolMgr == null)
+            {
+                GameObject playerPoolObj = GameObject.Find("@PlayerBulletPoolManager") ?? new GameObject("@PlayerBulletPoolManager");
+                playerPoolMgr = playerPoolObj.GetComponent<PlayerBulletPoolManager>() ?? playerPoolObj.AddComponent<PlayerBulletPoolManager>();
+            }
+
+            SerializedObject playerPoolSo = new SerializedObject(playerPoolMgr);
+            playerPoolSo.FindProperty("poolSizePerPlayer").intValue = 300;
+            playerPoolSo.FindProperty("player0BulletPrefab").objectReferenceValue = player0Bullet;
+            playerPoolSo.FindProperty("player1BulletPrefab").objectReferenceValue = player1Bullet;
+            playerPoolSo.FindProperty("wallBlockingMask").intValue = strictWallMask;
+            playerPoolSo.ApplyModifiedProperties();
+
+            if (bodyPlayerLayer >= 0)
+            {
+                Physics2D.IgnoreLayerCollision(bodyPlayerLayer, 0, false);
+                if (cratePrefab != null)
+                {
+                    Physics2D.IgnoreLayerCollision(bodyPlayerLayer, cratePrefab.layer, false);
+                }
+            }
+
+            ParallelItemSpawner spawner = Object.FindFirstObjectByType<ParallelItemSpawner>() ?? (managers.GetComponent<ParallelItemSpawner>() ?? managers.AddComponent<ParallelItemSpawner>());
+            Transform areaLeft = managers.transform.Find("SpawnArea_Left") ?? CreateSpawnArea(managers.transform, "SpawnArea_Left", new Vector3(-4.2f, 2.0f, 0f), new Vector2(6.0f, 3.0f));
+            Transform areaRight = managers.transform.Find("SpawnArea_Right") ?? CreateSpawnArea(managers.transform, "SpawnArea_Right", new Vector3(4.2f, 2.0f, 0f), new Vector2(6.0f, 3.0f));
 
             SerializedObject spawnerSo = new SerializedObject(spawner);
             spawnerSo.FindProperty("cratePrefab").objectReferenceValue = cratePrefab;
             spawnerSo.FindProperty("spawnInterval").floatValue = 15f;
+            spawnerSo.FindProperty("crateFallSpeed").floatValue = 1.6f;
+            spawnerSo.FindProperty("crateDespawnY").floatValue = -6.5f;
             spawnerSo.FindProperty("leftSpawnArea").objectReferenceValue = areaLeft.GetComponent<BoxCollider2D>();
             spawnerSo.FindProperty("rightSpawnArea").objectReferenceValue = areaRight.GetComponent<BoxCollider2D>();
             spawnerSo.ApplyModifiedProperties();
@@ -642,9 +728,11 @@ namespace LetsDash.Editor
 
             // 6. Panel_EndGame
             GameObject endPanel = CreatePanel(canvas.transform, "Panel_EndGame", Vector2.zero, Vector2.one, new Color(0.04f, 0.07f, 0.13f, 0.92f), solidSprite);
-            TMP_Text endTitle = CreateTMP(endPanel.transform, "Text_EndGameTitle", "GAME OVER", 44, new Vector2(0.5f, 0.5f), new Vector2(0f, 90f), new Vector2(760f, 80f));
-            Button restartEndBtn = CreateButton(endPanel.transform, "Btn_Restart_End", "Restart", new Vector2(0.5f, 0.5f), new Vector2(0f, -10f), new Vector2(220f, 50f), solidSprite);
-            Button menuEndBtn = CreateButton(endPanel.transform, "Btn_Menu_End", "Back to Menu", new Vector2(0.5f, 0.5f), new Vector2(0f, -72f), new Vector2(220f, 50f), solidSprite);
+            TMP_Text endTitle = CreateTMP(endPanel.transform, "Text_EndGameTitle", "GAME OVER", 44, new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(900f, 80f));
+            TMP_Text endStats = CreateTMP(endPanel.transform, "Text_EndGameStats", string.Empty, 24, new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(860f, 220f));
+            endStats.lineSpacing = 8f;
+            Button restartEndBtn = CreateButton(endPanel.transform, "Btn_Restart_End", "Restart", new Vector2(0.5f, 0.5f), new Vector2(0f, -145f), new Vector2(220f, 50f), solidSprite);
+            Button menuEndBtn = CreateButton(endPanel.transform, "Btn_Menu_End", "Back to Menu", new Vector2(0.5f, 0.5f), new Vector2(0f, -208f), new Vector2(220f, 50f), solidSprite);
 
             SerializedObject uiSo = new SerializedObject(uiMgr);
             uiSo.FindProperty("panelMenu").objectReferenceValue = menu;
@@ -656,6 +744,7 @@ namespace LetsDash.Editor
             uiSo.FindProperty("textCountdown").objectReferenceValue = countdownText;
             uiSo.FindProperty("textSurvivalTimer").objectReferenceValue = timerText;
             uiSo.FindProperty("textEndGameTitle").objectReferenceValue = endTitle;
+            uiSo.FindProperty("endGameStatsText").objectReferenceValue = endStats;
 
             uiSo.FindProperty("startButton").objectReferenceValue = startBtn;
             uiSo.FindProperty("pauseButton").objectReferenceValue = pauseBtn;
