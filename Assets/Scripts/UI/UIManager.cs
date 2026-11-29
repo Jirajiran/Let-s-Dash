@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using LetsDash.Core;
+using System.Threading.Tasks;
 
 namespace LetsDash.UI
 {
@@ -106,15 +107,16 @@ namespace LetsDash.UI
             }
         }
 
-        public void ShowEndGamePanel(bool isVictory)
+        public async Task ShowEndGamePanel(bool isVictory)
         {
+            await Task.Delay(2000);
             SetActiveSafe(panelEndGame, true);
 
             if (textEndGameTitle != null)
             {
                 textEndGameTitle.text = isVictory
-                    ? "VICTORY! PARALLEL SURVIVAL COMPLETE"
-                    : "GAME OVER — PARALLEL LINK BROKEN";
+                    ? "VICTORY!"
+                    : "GAME OVER...";
             }
 
             if (endGameStatsText != null && GameManager.Instance != null)
@@ -123,7 +125,7 @@ namespace LetsDash.UI
                 endGameStatsText.text =
                     $"<b>Bullet Intercepts:</b> P1: {summary.player0Intercepts} | P2: {summary.player1Intercepts} | Total: {summary.totalIntercepts} (+{summary.interceptScore:N0} pts)\n" +
                     $"<b>Extra Lives & HP Bonus:</b> +{summary.survivalBonus:N0} pts\n" +
-                    $"<b>Teamwork (Buffs Shared) Bonus:</b> +{summary.teamworkBonus:N0} pts\n" +
+                    $"<b>Buffs Bonus:</b> +{summary.teamworkBonus:N0} pts\n" +
                     $"<b>Time Bonus:</b> +{summary.timeBonus:N0} pts\n\n" +
                     $"<b><size=125%>TOTAL SCORE: {summary.grandTotal:N0}</size></b>";
             }
